@@ -11,11 +11,11 @@ import {
   Platform,
   Image,
   Alert,
+  ActivityIndicator,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
-import { useCart } from "./CartContext";
 import * as ImagePicker from "expo-image-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { authAPI } from "../services/api";
@@ -38,37 +38,45 @@ const InputField = ({ label, value, onChangeText, ...props }) => (
 );
 
 const EditProfileScreen = ({ navigation }) => {
-  const { user, updateUser } = useCart();
-
-  const [name, setName] = useState(user.name);
-  const [email, setEmail] = useState(user.email);
-  const [image, setImage] = useState(user.image);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [image, setImage] = useState(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const loadUserFromAPI = async () => {
+    const loadUser = async () => {
       try {
-        const response = await authAPI.me();
-        if (response.user) {
-          setName(response.user.name);
-          setEmail(response.user.email);
-          updateUser({
-            name: response.user.name,
-            email: response.user.email,
-          });
+        const userData = await AsyncStorage.getItem("user_data");
+        if (userData) {
+          const parsed = JSON.parse(userData);
+          setName(parsed.name || "");
+          setEmail(parsed.email || "");
+          setPhone(parsed.phone || "");
+          setImage(parsed.photo_url || null);
         }
       } catch (error) {
-        console.log("Gagal load user dari API:", error.message);
+        console.log("Error load user:", error);
       }
     };
-    loadUserFromAPI();
+    loadUser();
   }, []);
 
   const pickImage = async () => {
-    let result = await ImagePicker.launchImageLibraryAsync({
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert(
+        "Izin Diperlukan",
+        "Izinkan akses galeri untuk memilih foto.",
+      );
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 1,
+      quality: 0.7,
     });
 
     if (!result.canceled) {
@@ -77,28 +85,40 @@ const EditProfileScreen = ({ navigation }) => {
   };
 
   const handleSave = async () => {
+    if (!name) {
+      Alert.alert("Perhatian", "Nama tidak boleh kosong.");
+      return;
+    }
+
     try {
-      updateUser({ name, email, image });
+      setLoading(true);
 
-      // Update data user di AsyncStorage
+      const response = await authAPI.updateProfile({
+        name,
+        phone,
+        photo: image && image.startsWith("file") ? image : null,
+      });
+
+      // Update AsyncStorage dengan data terbaru dari server
       const userData = await AsyncStorage.getItem("user_data");
-      if (userData) {
-        const parsed = JSON.parse(userData);
-        await AsyncStorage.setItem(
-          "user_data",
-          JSON.stringify({
-            ...parsed,
-            name,
-            email,
-          }),
-        );
-      }
+      const parsed = userData ? JSON.parse(userData) : {};
+      await AsyncStorage.setItem(
+        "user_data",
+        JSON.stringify({
+          ...parsed,
+          name: response.user.name,
+          phone: response.user.phone,
+          photo_url: response.user?.photo_url || parsed.photo_url,
+        }),
+      );
 
-      Alert.alert("Profil Disimpan", "Perubahan profil Anda telah disimpan.", [
+      Alert.alert("Berhasil", "Profil berhasil diperbarui.", [
         { text: "OK", onPress: () => navigation.goBack() },
       ]);
     } catch (error) {
-      Alert.alert("Gagal", error.message);
+      Alert.alert("Gagal", error.message || "Terjadi kesalahan, coba lagi.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -129,9 +149,7 @@ const EditProfileScreen = ({ navigation }) => {
                 source={
                   image
                     ? { uri: image }
-                    : user.image
-                      ? { uri: user.image }
-                      : require("../../assets/images/profile.png")
+                    : require("../../assets/images/profile.png")
                 }
                 style={styles.profileImage}
               />
@@ -139,6 +157,10 @@ const EditProfileScreen = ({ navigation }) => {
                 <Feather name="camera" size={14} color="#000" />
               </TouchableOpacity>
             </View>
+
+            <Text style={styles.changePhotoText} onPress={pickImage}>
+              Ganti Foto Profil
+            </Text>
 
             {/* Form Fields */}
             <InputField
@@ -154,14 +176,30 @@ const EditProfileScreen = ({ navigation }) => {
               placeholder="Masukkan email"
               keyboardType="email-address"
               autoCapitalize="none"
+              editable={false}
+            />
+            <InputField
+              label="No HP"
+              value={phone}
+              onChangeText={setPhone}
+              placeholder="Masukkan no HP"
+              keyboardType="phone-pad"
             />
           </ScrollView>
         </KeyboardAvoidingView>
 
         {/* Tombol Simpan */}
         <View style={styles.footer}>
-          <TouchableOpacity style={styles.saveButton} onPress={handleSave}>
-            <Text style={styles.saveButtonText}>Simpan Perubahan</Text>
+          <TouchableOpacity
+            style={[styles.saveButton, loading && { opacity: 0.6 }]}
+            onPress={handleSave}
+            disabled={loading}
+          >
+            {loading ? (
+              <ActivityIndicator color="#000" />
+            ) : (
+              <Text style={styles.saveButtonText}>Simpan Perubahan</Text>
+            )}
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -186,7 +224,7 @@ const styles = StyleSheet.create({
   scrollContainer: { padding: 20, alignItems: "center" },
   profileImageContainer: {
     position: "relative",
-    marginBottom: 30,
+    marginBottom: 10,
     marginTop: 20,
   },
   profileImage: {
@@ -208,6 +246,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderWidth: 2,
     borderColor: "#000",
+  },
+  changePhotoText: {
+    color: GOLD_ACCENT,
+    fontSize: 14,
+    marginBottom: 24,
+    textDecorationLine: "underline",
   },
   inputGroup: { width: "100%", marginBottom: 20 },
   label: { color: "#CFCFCF", fontSize: 14, marginBottom: 8 },

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { authAPI } from "../services/api";
 import {
@@ -13,31 +13,141 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  ActivityIndicator,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Feather, AntDesign } from "@expo/vector-icons"; // Menggunakan Feather & AntDesign icons
+import { Feather, AntDesign } from "@expo/vector-icons";
 
 const GOLD_ACCENT = "#C49A5A";
 
 const LoginScreen = ({ navigation }) => {
-  // State untuk mengontrol tab mana yang aktif: 'login' atau 'signup'
   const [activeTab, setActiveTab] = useState("login");
-
-  // State untuk visibility password
   const [passwordVisible, setPasswordVisible] = useState(true);
   const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(true);
   const [agreed, setAgreed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+
+  useEffect(() => {
+    const clearToken = async () => {
+      await AsyncStorage.removeItem("auth_token");
+      await AsyncStorage.removeItem("user_data");
+    };
+    clearToken();
+  }, []);
+
+  const resetForm = () => {
+    setName("");
+    setEmail("");
+    setPhone("");
+    setPassword("");
+    setConfirmPassword("");
+    setAgreed(false);
+  };
+
+  const handleSubmit = async () => {
+    if (!email || !password) {
+      Alert.alert("Perhatian", "Email dan kata sandi tidak boleh kosong.");
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      Alert.alert("Perhatian", "Format email tidak valid.");
+      return;
+    }
+
+    if (activeTab === "signup") {
+      if (!name) {
+        Alert.alert("Perhatian", "Nama lengkap tidak boleh kosong.");
+        return;
+      }
+      if (!phone) {
+        Alert.alert("Perhatian", "Nomor HP tidak boleh kosong.");
+        return;
+      }
+      if (password.length < 8) {
+        Alert.alert("Perhatian", "Kata sandi minimal 8 karakter.");
+        return;
+      }
+      if (password !== confirmPassword) {
+        Alert.alert("Perhatian", "Kata sandi dan konfirmasi tidak cocok.");
+        return;
+      }
+      if (!agreed) {
+        Alert.alert("Perhatian", "Anda harus menyetujui syarat & ketentuan.");
+        return;
+      }
+    }
+
+    try {
+      setLoading(true);
+
+      if (activeTab === "login") {
+        const response = await authAPI.login(email, password);
+        await AsyncStorage.setItem("auth_token", response.token);
+        await AsyncStorage.setItem("user_data", JSON.stringify(response.user));
+        navigation.replace("MainApp");
+      } else {
+        await authAPI.register(name, email, phone, password, confirmPassword);
+        Alert.alert(
+          "Registrasi Berhasil! 🎉",
+          "Akun kamu berhasil dibuat. Silakan login.",
+          [
+            {
+              text: "Login Sekarang",
+              onPress: () => {
+                resetForm();
+                setActiveTab("login");
+              },
+            },
+          ],
+        );
+      }
+    } catch (error) {
+      const message = error.message || "";
+      if (activeTab === "login") {
+        if (
+          message.toLowerCase().includes("password") ||
+          message.toLowerCase().includes("kata sandi") ||
+          message.toLowerCase().includes("salah")
+        ) {
+          Alert.alert("Login Gagal", "Email atau kata sandi salah.");
+        } else if (
+          message.toLowerCase().includes("not found") ||
+          message.toLowerCase().includes("tidak terdaftar")
+        ) {
+          Alert.alert("Login Gagal", "Email tidak terdaftar.");
+        } else {
+          Alert.alert(
+            "Login Gagal",
+            message || "Terjadi kesalahan, coba lagi.",
+          );
+        }
+      } else {
+        if (message.toLowerCase().includes("email")) {
+          Alert.alert("Registrasi Gagal", "Email sudah digunakan.");
+        } else {
+          Alert.alert(
+            "Registrasi Gagal",
+            message || "Terjadi kesalahan, coba lagi.",
+          );
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const renderForm = () => {
     if (activeTab === "login") {
       return (
         <>
-          {/* Input Email */}
           <View style={styles.inputContainer}>
             <Feather name="mail" size={20} color="rgba(255, 255, 255, 0.7)" />
             <TextInput
@@ -48,10 +158,10 @@ const LoginScreen = ({ navigation }) => {
               autoCapitalize="none"
               value={email}
               onChangeText={setEmail}
+              editable={!loading}
             />
           </View>
 
-          {/* Input Password */}
           <View style={styles.inputContainer}>
             <Feather name="lock" size={20} color="rgba(255, 255, 255, 0.7)" />
             <TextInput
@@ -61,6 +171,7 @@ const LoginScreen = ({ navigation }) => {
               secureTextEntry={passwordVisible}
               value={password}
               onChangeText={setPassword}
+              editable={!loading}
             />
             <TouchableOpacity
               onPress={() => setPasswordVisible(!passwordVisible)}
@@ -73,7 +184,6 @@ const LoginScreen = ({ navigation }) => {
             </TouchableOpacity>
           </View>
 
-          {/* Lupa Kata Sandi */}
           <TouchableOpacity
             style={styles.forgotPasswordContainer}
             onPress={() => navigation.navigate("ForgotPasswordScreen")}
@@ -84,7 +194,6 @@ const LoginScreen = ({ navigation }) => {
       );
     }
 
-    // Jika activeTab adalah 'signup'
     return (
       <>
         <View style={styles.inputContainer}>
@@ -95,6 +204,7 @@ const LoginScreen = ({ navigation }) => {
             placeholderTextColor="#CCCCCC"
             value={name}
             onChangeText={setName}
+            editable={!loading}
           />
         </View>
 
@@ -105,6 +215,10 @@ const LoginScreen = ({ navigation }) => {
             placeholder="Masukkan Email"
             placeholderTextColor="#CCCCCC"
             keyboardType="email-address"
+            autoCapitalize="none"
+            value={email}
+            onChangeText={setEmail}
+            editable={!loading}
           />
         </View>
 
@@ -115,6 +229,9 @@ const LoginScreen = ({ navigation }) => {
             placeholder="No HP"
             placeholderTextColor="#CCCCCC"
             keyboardType="phone-pad"
+            value={phone}
+            onChangeText={setPhone}
+            editable={!loading}
           />
         </View>
 
@@ -125,6 +242,9 @@ const LoginScreen = ({ navigation }) => {
             placeholder="Kata Sandi"
             placeholderTextColor="#CCCCCC"
             secureTextEntry={passwordVisible}
+            value={password}
+            onChangeText={setPassword}
+            editable={!loading}
           />
           <TouchableOpacity
             onPress={() => setPasswordVisible(!passwordVisible)}
@@ -144,6 +264,9 @@ const LoginScreen = ({ navigation }) => {
             placeholder="Konfirmasi Kata Sandi"
             placeholderTextColor="#CCCCCC"
             secureTextEntry={confirmPasswordVisible}
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            editable={!loading}
           />
           <TouchableOpacity
             onPress={() => setConfirmPasswordVisible(!confirmPasswordVisible)}
@@ -156,7 +279,6 @@ const LoginScreen = ({ navigation }) => {
           </TouchableOpacity>
         </View>
 
-        {/* Checkbox */}
         <View style={styles.checkboxContainer}>
           <TouchableOpacity
             style={styles.checkbox}
@@ -189,16 +311,13 @@ const LoginScreen = ({ navigation }) => {
             contentContainerStyle={styles.scrollContainer}
             showsVerticalScrollIndicator={false}
           >
-            {/* 1. Logo Header */}
             <Image
               source={require("../../assets/aruna_logo.png")}
               style={styles.headerLogo}
               resizeMode="contain"
             />
 
-            {/* 2. Card Form */}
             <View style={styles.formCard}>
-              {/* Title & Subtitle */}
               <Text style={styles.title}>
                 {activeTab === "login" ? "Masuk" : "Daftar"}
               </Text>
@@ -206,7 +325,6 @@ const LoginScreen = ({ navigation }) => {
                 Masuk untuk melihat koleksi terbaru kami
               </Text>
 
-              {/* Tab Switch */}
               <View style={styles.tabContainer}>
                 <TouchableOpacity
                   style={[
@@ -214,6 +332,7 @@ const LoginScreen = ({ navigation }) => {
                     activeTab === "login" && styles.activeTab,
                   ]}
                   onPress={() => setActiveTab("login")}
+                  disabled={loading}
                 >
                   <Text
                     style={[
@@ -230,6 +349,7 @@ const LoginScreen = ({ navigation }) => {
                     activeTab === "signup" && styles.activeTab,
                   ]}
                   onPress={() => setActiveTab("signup")}
+                  disabled={loading}
                 >
                   <Text
                     style={[
@@ -244,49 +364,23 @@ const LoginScreen = ({ navigation }) => {
 
               {renderForm()}
 
-              {/* Tombol Masuk */}
               <TouchableOpacity
-                style={styles.loginButton}
-                onPress={async () => {
-                  try {
-                    setLoading(true);
-                    if (activeTab === "login") {
-                      const response = await authAPI.login(email, password);
-                      console.log("=== LOGIN RESPONSE ===");
-                      console.log("Token dari server:", response.token);
-                      await AsyncStorage.setItem("auth_token", response.token);
-                      const cekToken = await AsyncStorage.getItem("auth_token");
-                      console.log("Token tersimpan:", cekToken);
-                      await AsyncStorage.setItem(
-                        "user_data",
-                        JSON.stringify(response.user),
-                      );
-                    } else {
-                      const response = await authAPI.register(
-                        name,
-                        email,
-                        password,
-                      );
-                      await AsyncStorage.setItem("auth_token", response.token);
-                      await AsyncStorage.setItem(
-                        "user_data",
-                        JSON.stringify(response.user),
-                      );
-                    }
-                    navigation.replace("MainApp");
-                  } catch (error) {
-                    Alert.alert("Gagal", error.message);
-                  } finally {
-                    setLoading(false);
-                  }
-                }}
+                style={[
+                  styles.loginButton,
+                  loading && styles.loginButtonDisabled,
+                ]}
+                onPress={handleSubmit}
+                disabled={loading}
               >
-                <Text style={styles.loginButtonText}>
-                  {activeTab === "login" ? "Masuk" : "Daftar"}
-                </Text>
+                {loading ? (
+                  <ActivityIndicator color={GOLD_ACCENT} />
+                ) : (
+                  <Text style={styles.loginButtonText}>
+                    {activeTab === "login" ? "Masuk" : "Daftar"}
+                  </Text>
+                )}
               </TouchableOpacity>
 
-              {/* Divider */}
               <View style={styles.dividerContainer}>
                 <View style={styles.dividerLine} />
                 <Text style={styles.dividerText}>
@@ -297,23 +391,25 @@ const LoginScreen = ({ navigation }) => {
                 <View style={styles.dividerLine} />
               </View>
 
-              {/* Social Login */}
               <View style={styles.socialContainer}>
                 <TouchableOpacity
                   style={styles.socialButton}
                   onPress={() => navigation.navigate("GoogleLoginScreen")}
+                  disabled={loading}
                 >
                   <AntDesign name="google" size={24} color="#FFF" />
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.socialButton}
                   onPress={() => navigation.navigate("FacebookLoginScreen")}
+                  disabled={loading}
                 >
                   <Feather name="facebook" size={24} color="#FFF" />
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.socialButton}
                   onPress={() => navigation.navigate("TwitterLoginScreen")}
+                  disabled={loading}
                 >
                   <Feather name="twitter" size={24} color="#FFF" />
                 </TouchableOpacity>
@@ -357,7 +453,6 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   subtitle: {
-    fontFamily: Platform.OS === "ios" ? "System" : "sans-serif",
     fontSize: 13,
     color: "#CCCCCC",
     marginTop: 8,
@@ -377,7 +472,6 @@ const styles = StyleSheet.create({
     borderBottomColor: GOLD_ACCENT,
   },
   tabText: {
-    fontFamily: Platform.OS === "ios" ? "System" : "sans-serif",
     fontSize: 16,
     color: "rgba(255, 255, 255, 0.4)",
     fontWeight: "500",
@@ -414,7 +508,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     width: "100%",
-    marginTop: 0,
     marginBottom: 24,
   },
   checkbox: {
@@ -443,12 +536,15 @@ const styles = StyleSheet.create({
     width: "100%",
     height: 52,
     backgroundColor: "rgba(27, 27, 27, 0.85)",
-    borderRadius: 100, // Bentuk pil
+    borderRadius: 100,
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 28,
     borderWidth: 1,
     borderColor: GOLD_ACCENT,
+  },
+  loginButtonDisabled: {
+    opacity: 0.6,
   },
   loginButtonText: {
     color: GOLD_ACCENT,

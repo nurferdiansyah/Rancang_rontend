@@ -48,7 +48,7 @@ const NotificationScreen = ({ navigation }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchNotifications = async () => {
+    const fetchAndMarkAll = async () => {
       try {
         const response = await notificationAPI.getAll();
         const formatted = response.data.map((item) => ({
@@ -66,13 +66,26 @@ const NotificationScreen = ({ navigation }) => {
           read: item.is_read,
         }));
         setNotifications(formatted);
+
+        // ← Tandai semua yang belum dibaca sekaligus saat layar dibuka
+        const unreadIds = response.data
+          .filter((n) => !n.is_read)
+          .map((n) => n.id);
+
+        if (unreadIds.length > 0) {
+          await Promise.all(
+            unreadIds.map((id) => notificationAPI.markRead(id)),
+          );
+          // Update state lokal juga
+          setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+        }
       } catch (error) {
         console.log("Gagal load notifikasi:", error.message);
       } finally {
         setLoading(false);
       }
     };
-    fetchNotifications();
+    fetchAndMarkAll();
   }, []);
 
   const handleMarkAsRead = async (id) => {

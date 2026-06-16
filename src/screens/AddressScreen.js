@@ -34,7 +34,9 @@ const InputField = ({ label, value, onChangeText, ...props }) => (
 
 const AddressScreen = ({ route, navigation }) => {
   const { address: currentAddress, updateAddress } = useCart();
-  const [address, setAddress] = useState(currentAddress); // State lokal untuk form
+  const [address, setAddress] = useState(
+    currentAddress || { name: "", phone: "", street: "", city: "", zip: "" },
+  ); // State lokal untuk form
 
   const handleSave = () => {
     updateAddress(address); // Simpan alamat ke state global

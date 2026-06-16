@@ -35,11 +35,30 @@ const CheckoutScreen = ({ route, navigation }) => {
     shippingCost,
     clearCart,
     addOrderToHistory,
-    address,
+    address: rawAddress,
   } = useCart();
+  console.log("CART ITEMS:");
+  console.log(JSON.stringify(cartItems, null, 2));
+
+  const address = rawAddress || {
+    name: "",
+    phone: "",
+    street: "",
+    city: "",
+    zip: "",
+  };
+
   const [selectedPayment, setSelectedPayment] = useState("bank");
 
   const handlePayment = () => {
+    if (!address.name || !address.street) {
+      Alert.alert(
+        "Alamat Belum Lengkap",
+        "Silakan isi alamat pengiriman terlebih dahulu.",
+      );
+      return;
+    }
+
     Alert.alert(
       "Konfirmasi Pembayaran",
       `Anda akan melakukan pembayaran sebesar Rp ${total.toLocaleString(
@@ -64,7 +83,6 @@ const CheckoutScreen = ({ route, navigation }) => {
               console.log("=== ORDER RESPONSE ===");
               console.log(JSON.stringify(response));
               console.log("response.data:", JSON.stringify(response.data));
-              // Simpan juga ke local history untuk tampilan
               const newOrder = {
                 id: response.data.id,
                 created_at: new Date().toISOString(),
@@ -119,9 +137,18 @@ const CheckoutScreen = ({ route, navigation }) => {
         >
           {/* 1. Ringkasan Pesanan */}
           <SectionTitle title="Ringkasan Pesanan" />
-          {cartItems.map((item) => (
+          {cartItems.map((item) => {
+          console.log("IMAGE URL:", item.image);
+          return (
             <View key={item.id} style={styles.orderItemCard}>
-              <Image source={item.image} style={styles.orderItemImage} />
+              <Image
+                source={
+                  typeof item.image === "string"
+                    ? { uri: item.image }
+                    : item.image
+                }
+                style={styles.orderItemImage}
+              />
               <View style={styles.orderItemDetails}>
                 <Text style={styles.orderItemName}>{item.name}</Text>
                 <Text style={styles.orderItemSize}>
@@ -130,7 +157,8 @@ const CheckoutScreen = ({ route, navigation }) => {
               </View>
               <Text style={styles.orderItemPrice}>{item.price}</Text>
             </View>
-          ))}
+          );
+        })}
 
           {/* 2. Alamat Pengiriman */}
           <View style={styles.sectionHeader}>
@@ -144,12 +172,20 @@ const CheckoutScreen = ({ route, navigation }) => {
           <View style={styles.addressCard}>
             <Feather name="map-pin" size={24} color={GOLD_ACCENT} />
             <View style={styles.addressDetails}>
-              <Text style={styles.addressName}>
-                {address.name} ({address.phone})
-              </Text>
-              <Text style={styles.addressText}>
-                {`${address.street}, ${address.city}, ${address.zip}`}
-              </Text>
+              {address.name ? (
+                <>
+                  <Text style={styles.addressName}>
+                    {address.name} ({address.phone})
+                  </Text>
+                  <Text style={styles.addressText}>
+                    {`${address.street}, ${address.city}, ${address.zip}`}
+                  </Text>
+                </>
+              ) : (
+                <Text style={styles.addressText}>
+                  Belum ada alamat. Tap "Ubah" untuk mengisi.
+                </Text>
+              )}
             </View>
           </View>
 

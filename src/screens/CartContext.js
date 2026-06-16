@@ -1,5 +1,4 @@
 import React, { createContext, useState, useEffect, useContext } from "react";
-import { Alert } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { cartAPI, orderAPI } from "../services/api";
 
@@ -9,49 +8,27 @@ export const useCart = () => {
   return useContext(CartContext);
 };
 
-const initialCartItems = [];
-
-const initialAddress = {
-  name: "Bagas",
-  phone: "(+62) 822 1010 2020",
-  street: "Jl. Melati Putih No. 12, Kel. Cempaka, Kec. Mawar",
-  city: "Kota Harum",
-  zip: "12345",
-};
-
 export const CartProvider = ({ children }) => {
-  const [user, setUser] = useState({
-    name: "Bagas",
-    email: "Bagas1000@gmail.com",
-    image: null, // akan menyimpan URI gambar profil
-  });
-
-  // --- FAVORITES STATE ---
   const [favoriteItems, setFavoriteItems] = useState([]);
-
-  const [cartItems, setCartItems] = useState(initialCartItems);
+  const [cartItems, setCartItems] = useState([]);
   const [subtotal, setSubtotal] = useState(0);
   const [total, setTotal] = useState(0);
-  const [address, setAddress] = useState(initialAddress);
-  const [paymentMethods, setPaymentMethods] = useState([
-    {
-      id: "1",
-      cardType: "Visa",
-      cardNumber: "4242424242424242",
-      expiryDate: "12/25",
-      cvv: "123",
-      cardHolder: "Bagas",
-    },
-    {
-      id: "2",
-      cardType: "Mastercard",
-      cardNumber: "5555555555555555",
-      expiryDate: "08/26",
-      cvv: "456",
-      cardHolder: "Bagas Saputra",
-    },
-  ]);
+  const [address, setAddress] = useState(null);
+  const [paymentMethods, setPaymentMethods] = useState([]);
   const [orderHistory, setOrderHistory] = useState([]);
+
+  const loadOrdersFromAPI = async () => {
+    try {
+      const token = await AsyncStorage.getItem("auth_token");
+      if (!token) return;
+      const response = await orderAPI.getOrders();
+      if (response.data && response.data.length > 0) {
+        setOrderHistory(response.data);
+      }
+    } catch (error) {
+      console.log("Gagal load orders dari API:", error.message);
+    }
+  };
 
   useEffect(() => {
     const loadCartFromAPI = async () => {
@@ -72,24 +49,13 @@ export const CartProvider = ({ children }) => {
       }
     };
 
-    const loadOrdersFromAPI = async () => {
-      try {
-        const token = await AsyncStorage.getItem("auth_token");
-        if (!token) return;
-        const response = await orderAPI.getOrders();
-        console.log("=== ORDER HISTORY ===");
-        console.log(JSON.stringify(response));
-        if (response.data && response.data.length > 0) {
-          setOrderHistory(response.data);
-        }
-      } catch (error) {
-        console.log("Gagal load orders dari API:", error.message);
-      }
-    };
-
     loadCartFromAPI();
     loadOrdersFromAPI();
   }, []);
+
+  const refreshOrders = async () => {
+    await loadOrdersFromAPI();
+  };
 
   const shippingCost = 12000;
 
@@ -123,13 +89,7 @@ export const CartProvider = ({ children }) => {
 
   const addToCart = async (product) => {
     try {
-      console.log("=== ADD TO CART ===");
-      console.log("Product ID:", product.id);
-
-      const result = await cartAPI.addItem(product.id, 1);
-      console.log("Cart API result:", JSON.stringify(result));
-
-      // Update state lokal setelah API sukses
+      await cartAPI.addItem(product.id, 1);
       setCartItems((prevItems) => {
         const existingItem = prevItems.find((item) => item.id === product.id);
         if (existingItem) {
@@ -146,9 +106,7 @@ export const CartProvider = ({ children }) => {
         }
       });
     } catch (error) {
-      console.log("=== ADD TO CART ERROR ===");
-      console.log("Error:", error.message);
-      console.log("Response:", JSON.stringify(error.response?.data));
+      console.log("Add to cart error:", error.message);
     }
   };
 
@@ -158,11 +116,6 @@ export const CartProvider = ({ children }) => {
 
   const updateAddress = (newAddress) => {
     setAddress(newAddress);
-  };
-
-  // --- USER FUNCTIONS ---
-  const updateUser = (newUserData) => {
-    setUser((prevUser) => ({ ...prevUser, ...newUserData }));
   };
 
   const addOrderToHistory = (order) => {
@@ -184,7 +137,12 @@ export const CartProvider = ({ children }) => {
     );
   };
 
-  // --- FAVORITE FUNCTIONS ---
+  const deletePaymentMethod = (methodId) => {
+    setPaymentMethods((prev) =>
+      prev.filter((method) => method.id !== methodId),
+    );
+  };
+
   const isFavorite = (productId) => {
     return favoriteItems.some((item) => item.id === productId);
   };
@@ -192,19 +150,11 @@ export const CartProvider = ({ children }) => {
   const toggleFavorite = (product) => {
     setFavoriteItems((prevFavorites) => {
       if (isFavorite(product.id)) {
-        // Hapus dari favorit
         return prevFavorites.filter((item) => item.id !== product.id);
       } else {
-        // Tambah ke favorit
         return [...prevFavorites, product];
       }
     });
-  };
-
-  const deletePaymentMethod = (methodId) => {
-    setPaymentMethods((prev) =>
-      prev.filter((method) => method.id !== methodId),
-    );
   };
 
   useEffect(() => {
@@ -228,11 +178,10 @@ export const CartProvider = ({ children }) => {
     handleRemoveItem,
     address,
     updateAddress,
-    user,
-    updateUser,
     clearCart,
     orderHistory,
     addOrderToHistory,
+    refreshOrders,
     paymentMethods,
     addPaymentMethod,
     updatePaymentMethod,

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -12,10 +12,13 @@ import {
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
-import { useCart } from "./CartContext";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useFocusEffect } from "@react-navigation/native";
+import { authAPI } from "../services/api";
 
 const GOLD_ACCENT = "#C49A5A";
 const DESTRUCTIVE_RED = "#A93226";
+const BASE_URL = "http://10.88.107.83:8000";
 
 const menuItems = [
   { icon: "lock", title: "Ubah Kata Sandi", screen: "ChangePassword" },
@@ -29,7 +32,42 @@ const menuItems = [
 ];
 
 const AccountScreen = ({ navigation }) => {
-  const { user } = useCart();
+  const [user, setUser] = useState({ name: "", email: "", photo_url: null });
+
+  useFocusEffect(
+    useCallback(() => {
+      const loadUser = async () => {
+        try {
+          const response = await authAPI.me();
+          if (response.user) {
+            const rawPhotoUrl = response.user.photo_url;
+            const fullPhotoUrl = rawPhotoUrl
+              ? rawPhotoUrl.startsWith("http")
+                ? rawPhotoUrl
+                : `${BASE_URL}${rawPhotoUrl}`
+              : null;
+            const updatedUser = {
+              ...response.user,
+              photo_url: fullPhotoUrl,
+            };
+            setUser(updatedUser);
+            await AsyncStorage.setItem(
+              "user_data",
+              JSON.stringify(updatedUser),
+            );
+          }
+        } catch (error) {
+          try {
+            const userData = await AsyncStorage.getItem("user_data");
+            if (userData) setUser(JSON.parse(userData));
+          } catch (e) {
+            console.log("Error load user:", e);
+          }
+        }
+      };
+      loadUser();
+    }, []),
+  );
 
   const handleLogout = () => {
     Alert.alert("Keluar", "Apakah Anda yakin ingin keluar dari akun Anda?", [
@@ -40,12 +78,19 @@ const AccountScreen = ({ navigation }) => {
       {
         text: "Ya, Keluar",
         style: "destructive",
-        onPress: () => {
-          // Reset navigasi ke layar Login
-          navigation.reset({
-            index: 0,
-            routes: [{ name: "LoginScreen" }],
-          });
+        onPress: async () => {
+          try {
+            await authAPI.logout();
+          } catch (error) {
+            console.log("Logout API error:", error);
+          } finally {
+            await AsyncStorage.removeItem("auth_token");
+            await AsyncStorage.removeItem("user_data");
+            navigation.reset({
+              index: 0,
+              routes: [{ name: "LoginScreen" }],
+            });
+          }
         },
       },
     ]);
@@ -55,7 +100,6 @@ const AccountScreen = ({ navigation }) => {
     <LinearGradient colors={["#000000", "#1A1108"]} style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
       <SafeAreaView style={styles.safeArea}>
-        {/* Header */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Profil</Text>
         </View>
@@ -67,14 +111,21 @@ const AccountScreen = ({ navigation }) => {
           {/* Info Profil */}
           <View style={styles.profileInfoContainer}>
             <View style={styles.profileImageContainer}>
-              <Image
-                source={
-                  user.image
-                    ? { uri: user.image }
-                    : require("../../assets/images/profile.png")
-                }
-                style={styles.profileImage}
-              />
+              {user.photo_url ? (
+                <Image
+                  source={{ uri: user.photo_url }}
+                  style={styles.profileImage}
+                  onError={(e) =>
+                    console.log("Image error:", e.nativeEvent.error)
+                  }
+                />
+              ) : (
+                <View
+                  style={[styles.profileImage, styles.profileImagePlaceholder]}
+                >
+                  <Feather name="user" size={50} color={GOLD_ACCENT} />
+                </View>
+              )}
               <TouchableOpacity
                 style={styles.editIcon}
                 onPress={() => navigation.navigate("EditProfileScreen")}
@@ -82,8 +133,8 @@ const AccountScreen = ({ navigation }) => {
                 <Feather name="edit-2" size={14} color="#000" />
               </TouchableOpacity>
             </View>
-            <Text style={styles.profileName}>{user.name}</Text>
-            <Text style={styles.profileEmail}>{user.email}</Text>
+            <Text style={styles.profileName}>{user.name || "Pengguna"}</Text>
+            <Text style={styles.profileEmail}>{user.email || ""}</Text>
           </View>
 
           {/* Daftar Menu */}
@@ -131,7 +182,7 @@ const styles = StyleSheet.create({
   headerTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "bold" },
   scrollContainer: {
     padding: 20,
-    paddingBottom: 120, // Ruang untuk bottom navigation
+    paddingBottom: 120,
   },
   profileInfoContainer: {
     alignItems: "center",
@@ -147,6 +198,11 @@ const styles = StyleSheet.create({
     borderRadius: 50,
     borderWidth: 2,
     borderColor: GOLD_ACCENT,
+  },
+  profileImagePlaceholder: {
+    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    justifyContent: "center",
+    alignItems: "center",
   },
   editIcon: {
     position: "absolute",

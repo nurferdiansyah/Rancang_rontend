@@ -1,7 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const BASE_URL = "http://10.147.109.83:8000/api"; // Android Emulator
-// const BASE_URL = 'http://192.168.1.x:8000/api'; // Device fisik, ganti IP sesuai komputer kamu
+const BASE_URL = "http://10.88.107.83:8000/api";
 
 const request = async (endpoint, method = "GET", body = null) => {
   const token = await AsyncStorage.getItem("auth_token");
@@ -33,10 +32,47 @@ const request = async (endpoint, method = "GET", body = null) => {
 
 export const authAPI = {
   login: (email, password) => request("/login", "POST", { email, password }),
-  register: (name, email, password) =>
-    request("/register", "POST", { name, email, password }),
+
+  register: (name, email, phone, password, password_confirmation) =>
+    request("/register", "POST", {
+      name,
+      email,
+      phone,
+      password,
+      password_confirmation,
+    }),
+
   logout: () => request("/logout", "POST"),
+
   me: () => request("/me"),
+
+  updateProfile: async (data) => {
+    const token = await AsyncStorage.getItem("auth_token");
+    const formData = new FormData();
+
+    if (data.name) formData.append("name", data.name);
+    if (data.phone) formData.append("phone", data.phone);
+    if (data.photo) {
+      formData.append("photo", {
+        uri: data.photo,
+        type: "image/jpeg",
+        name: "photo.jpg",
+      });
+    }
+
+    const response = await fetch(`${BASE_URL}/profile/update`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: formData,
+    });
+
+    const json = await response.json();
+    if (!response.ok) throw new Error(json.message || "Gagal update profil");
+    return json;
+  },
 };
 
 export const productAPI = {

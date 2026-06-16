@@ -14,11 +14,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useCart } from "./CartContext";
 import { allProducts, categories } from "../data/products";
-import { productAPI } from "../services/api";
+import { productAPI, notificationAPI } from "../services/api";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const GOLD_ACCENT = "#C49A5A";
 
-// --- Reusable Components ---
 const SectionHeader = ({ title, onPress }) => (
   <View style={styles.sectionHeader}>
     <Text style={styles.sectionTitle}>{title}</Text>
@@ -33,6 +33,56 @@ const HomeScreen = ({ navigation }) => {
   const { toggleFavorite, isFavorite, addToCart } = useCart();
   const [products, setProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [userName, setUserName] = useState("");
+  const [userPhoto, setUserPhoto] = useState(null);
+
+  // Ambil data user dari AsyncStorage
+  useEffect(() => {
+    const fetchUserData = async () => {
+      try {
+        const userData = await AsyncStorage.getItem("user_data");
+        if (userData) {
+          const parsed = JSON.parse(userData);
+          setUserName(parsed.name || "User");
+          setUserPhoto(parsed.photo_url || null);
+        }
+      } catch (error) {
+        console.log("Gagal load data user:", error.message);
+      }
+    };
+
+    // Jalankan saat pertama kali
+    fetchUserData();
+
+    // ← Ini yang penting: refresh setiap kali layar difokuskan
+    const unsubscribe = navigation.addListener("focus", fetchUserData);
+    return unsubscribe;
+  }, [navigation]);
+
+  // Ambil jumlah notifikasi yang belum dibaca
+  useEffect(() => {
+    const fetchUnreadNotifications = async () => {
+      try {
+        const response = await notificationAPI.getAll();
+        const notifications = response.data;
+        const unread = notifications.filter(
+          (n) => !n.is_read && n.read_at === null,
+        ).length;
+        setUnreadCount(unread);
+      } catch (error) {
+        console.log("Gagal load notifikasi:", error.message);
+      }
+    };
+    fetchUnreadNotifications();
+
+    // Refresh notifikasi setiap kali layar difokuskan
+    const unsubscribe = navigation.addListener(
+      "focus",
+      fetchUnreadNotifications,
+    );
+    return unsubscribe;
+  }, [navigation]);
 
   useEffect(() => {
     const fetchProducts = async () => {
@@ -49,7 +99,6 @@ const HomeScreen = ({ navigation }) => {
     fetchProducts();
   }, []);
 
-  // Memoize hasil filter agar tidak dihitung ulang pada setiap render
   const filteredProducts = useMemo(() => {
     const source = products.length > 0 ? products : allProducts;
     const newProducts = source.filter(
@@ -70,19 +119,40 @@ const HomeScreen = ({ navigation }) => {
             {/* Header */}
             <View style={styles.header}>
               <View style={styles.profileSection}>
-                <Image
-                  source={require("../../assets/images/profile.png")} // Mengambil dari assets
-                  style={styles.profileImage}
-                />
+                {userPhoto ? (
+                  <Image
+                    source={{ uri: userPhoto }}
+                    style={styles.profileImage}
+                  />
+                ) : (
+                  <Image
+                    source={require("../../assets/images/profile.png")}
+                    style={styles.profileImage}
+                  />
+                )}
                 <View>
                   <Text style={styles.greetingText}>Hai,</Text>
-                  <Text style={styles.profileName}>Bagas</Text>
+                  <Text style={styles.profileName}>{userName || "User"}</Text>
                 </View>
               </View>
+
+              {/* Tombol notifikasi dengan badge */}
               <TouchableOpacity
-                onPress={() => navigation.navigate("NotificationScreen")}
+                onPress={() => {
+                  navigation.navigate("NotificationScreen");
+                }}
+                style={{ position: "relative" }}
               >
                 <Feather name="bell" size={24} color="#FFFFFF" />
+                {unreadCount > 0 && (
+                  <View style={styles.notifBadge}>
+                    {unreadCount <= 9 ? (
+                      <Text style={styles.notifBadgeText}>{unreadCount}</Text>
+                    ) : (
+                      <Text style={styles.notifBadgeText}>9+</Text>
+                    )}
+                  </View>
+                )}
               </TouchableOpacity>
             </View>
 
@@ -100,7 +170,7 @@ const HomeScreen = ({ navigation }) => {
 
             {/* Promo Banner */}
             <ImageBackground
-              source={require("../../assets/images/promo_banner.png")} // Mengambil dari assets
+              source={require("../../assets/images/promo_banner.png")}
               style={styles.promoBanner}
               imageStyle={{ borderRadius: 20 }}
             >
@@ -264,6 +334,23 @@ const styles = StyleSheet.create({
   profileImage: { width: 48, height: 48, borderRadius: 24, marginRight: 12 },
   greetingText: { color: "#CFCFCF", fontSize: 14 },
   profileName: { color: "#FFFFFF", fontSize: 18, fontWeight: "bold" },
+  notifBadge: {
+    position: "absolute",
+    top: -4,
+    right: -6,
+    backgroundColor: "red",
+    borderRadius: 8,
+    minWidth: 16,
+    height: 16,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 3,
+  },
+  notifBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 9,
+    fontWeight: "bold",
+  },
   searchBarContainer: {
     flexDirection: "row",
     alignItems: "center",
@@ -353,7 +440,7 @@ const styles = StyleSheet.create({
     height: 120,
     borderRadius: 10,
     marginBottom: 10,
-    resizeMode: "contain", // Tambahkan ini
+    resizeMode: "contain",
   },
   favoriteIconGrid: {
     position: "absolute",
@@ -382,7 +469,7 @@ const styles = StyleSheet.create({
     height: 80,
     borderRadius: 12,
     marginRight: 12,
-    resizeMode: "contain", // Pastikan gambar tidak terpotong
+    resizeMode: "contain",
   },
   recDetails: { flex: 1 },
   recActionButtons: {

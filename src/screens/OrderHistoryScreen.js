@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback } from "react";
 import {
   View,
   Text,
@@ -11,13 +11,14 @@ import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useCart } from "./CartContext";
+import { useFocusEffect } from "@react-navigation/native";
 
 const GOLD_ACCENT = "#C49A5A";
 
 const STATUS_COLORS = {
-  "Sedang di Proses": "#F39C12", // Oranye
-  "Sedang Dikirim": "#3498DB", // Biru
-  Selesai: "#2ECC71", // Hijau
+  "Sedang di Proses": "#F39C12",
+  "Sedang Dikirim": "#3498DB",
+  Selesai: "#2ECC71",
 };
 
 const OrderItem = ({ item, onPress }) => {
@@ -69,13 +70,18 @@ const OrderItem = ({ item, onPress }) => {
 };
 
 const OrderHistoryScreen = ({ navigation }) => {
-  const { orderHistory } = useCart();
+  const { orderHistory, refreshOrders } = useCart();
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshOrders();
+    }, []),
+  );
 
   return (
     <LinearGradient colors={["#000000", "#1A1108"]} style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
       <SafeAreaView style={styles.safeArea}>
-        {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
             onPress={() => navigation.goBack()}

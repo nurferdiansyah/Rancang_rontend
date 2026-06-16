@@ -13,10 +13,18 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 
 const GOLD_ACCENT = "#C49A5A";
+const BASE_URL = "http://10.88.107.83:8000";
+
+const STATUS_MAP = {
+  diproses: "Sedang di Proses",
+  dikirim: "Sedang Dikirim",
+  selesai: "Selesai",
+};
+
 const STATUS_COLORS = {
-  "Sedang di Proses": "#F39C12", // Oranye
-  "Sedang Dikirim": "#3498DB", // Biru
-  Selesai: "#2ECC71", // Hijau
+  "Sedang di Proses": "#F39C12",
+  "Sedang Dikirim": "#3498DB",
+  Selesai: "#2ECC71",
 };
 
 const SectionTitle = ({ title }) => (
@@ -25,7 +33,8 @@ const SectionTitle = ({ title }) => (
 
 const StatusTracker = ({ currentStatus }) => {
   const statuses = ["Sedang di Proses", "Sedang Dikirim", "Selesai"];
-  const currentIndex = statuses.indexOf(currentStatus);
+  const mappedStatus = STATUS_MAP[currentStatus] || currentStatus;
+  const currentIndex = statuses.indexOf(mappedStatus);
 
   return (
     <View style={styles.trackerContainer}>
@@ -67,6 +76,7 @@ const StatusTracker = ({ currentStatus }) => {
 
 const OrderDetailScreen = ({ route, navigation }) => {
   const { order } = route.params;
+
   const shippingAddress = {
     name: order.shipping_name,
     phone: order.shipping_phone,
@@ -76,13 +86,19 @@ const OrderDetailScreen = ({ route, navigation }) => {
   const subtotal = order.items.reduce((sum, item) => {
     return sum + parseFloat(item.price) * item.quantity;
   }, 0);
+
   const shippingCost = parseFloat(order.total_amount) - subtotal;
+
+  const getImageUrl = (url) => {
+    if (!url) return null;
+    if (url.startsWith("http")) return url;
+    return `${BASE_URL}${url}`;
+  };
 
   return (
     <LinearGradient colors={["#000000", "#1A1108"]} style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
       <SafeAreaView style={styles.safeArea}>
-        {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
             onPress={() => navigation.goBack()}
@@ -112,16 +128,16 @@ const OrderDetailScreen = ({ route, navigation }) => {
           {order.items.map((item) => (
             <View key={item.id} style={styles.productCard}>
               <Image
-                source={{ uri: item.product.image }}
+                source={{ uri: getImageUrl(item.product.image) }}
                 style={styles.productImage}
               />
               <View style={styles.productDetails}>
                 <Text style={styles.productName}>{item.product.name}</Text>
-                <Text style={styles.productSize}>
-                  {item.size} (x{item.quantity})
-                </Text>
+                <Text style={styles.productSize}>x{item.quantity}</Text>
               </View>
-              <Text style={styles.productPrice}>{item.price}</Text>
+              <Text style={styles.productPrice}>
+                Rp {parseFloat(item.price).toLocaleString("id-ID")}
+              </Text>
             </View>
           ))}
 
@@ -129,9 +145,14 @@ const OrderDetailScreen = ({ route, navigation }) => {
           <View style={styles.addressCard}>
             <Text style={styles.addressName}>{shippingAddress.name}</Text>
             <Text style={styles.addressText}>{shippingAddress.phone}</Text>
-            <Text
-              style={styles.addressText}
-            >{`${shippingAddress.street}`}</Text>
+            <Text style={styles.addressText}>{shippingAddress.street}</Text>
+          </View>
+
+          <SectionTitle title="Metode Pembayaran" />
+          <View style={styles.addressCard}>
+            <Text style={styles.addressText}>
+              {order.payment_method ? order.payment_method.toUpperCase() : "-"}
+            </Text>
           </View>
 
           <SectionTitle title="Rincian Pembayaran" />
@@ -262,7 +283,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.1)",
+    borderTopColor: "rgba(255, 255, 255, 0.05)",
   },
   totalText: { color: "#FFFFFF", fontWeight: "bold" },
   totalValue: { color: GOLD_ACCENT, fontWeight: "bold" },
